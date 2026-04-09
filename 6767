@@ -1,0 +1,521 @@
+--[[
+    99 Nights in the Forest - Remake v2.0
+    Clean custom UI version
+    made by na
+    WARNING: Use at your own risk. This is an exploit script.
+]]
+
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+    Name = "99 Nights in the Forest | Geass hub,
+    LoadingTitle = "Loading script...",
+    LoadingSubtitle = "made by na",
+    ConfigurationSaving = {
+        Enabled = true,
+        FolderName = "99NightsRemake",
+        FileName = "Config"
+    },
+    Discord = {
+        Enabled = true,
+        Invite = "https://discord.gg/8kBy8rjpw2",
+        RememberJoins = true
+    },
+    KeySystem = false
+})
+
+-- ====================== SERVICES ======================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+
+local RemoteEvents = ReplicatedStorage:WaitForChild("RemoteEvents")
+
+-- ====================== SAFE ZONE ======================
+local safezoneBaseplates = {}
+local baseplateSize = Vector3.new(2048, 1, 2048)
+local centerPos = Vector3.new(0, 100, 0)
+
+for dx = -1, 1 do
+    for dz = -1, 1 do
+        local baseplate = Instance.new("Part")
+        baseplate.Name = "SafeZoneBaseplate"
+        baseplate.Size = baseplateSize
+        baseplate.Position = centerPos + Vector3.new(dx * baseplateSize.X, 0, dz * baseplateSize.Z)
+        baseplate.Anchored = true
+        baseplate.CanCollide = false
+        baseplate.Transparency = 1
+        baseplate.Color = Color3.fromRGB(0, 170, 255)
+        baseplate.Parent = Workspace
+        table.insert(safezoneBaseplates, baseplate)
+    end
+end
+
+-- ====================== UTILITY FUNCTIONS ======================
+local function teleport(cf, duration)
+    if not HumanoidRootPart then return end
+    if duration and duration > 0 then
+        local tween = TweenService:Create(HumanoidRootPart, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = cf})
+        tween:Play()
+    else
+        HumanoidRootPart.CFrame = cf
+    end
+end
+
+local function getPrimaryPart(model)
+    if model.PrimaryPart then return model.PrimaryPart end
+    for _, v in ipairs(model:GetDescendants()) do
+        if v:IsA("BasePart") or v:IsA("MeshPart") then return v end
+    end
+    return nil
+end
+
+local function moveItemTo(item, position)
+    local part = getPrimaryPart(item)
+    if not part then return end
+    pcall(function()
+        RemoteEvents.RequestStartDraggingItem:FireServer(item)
+        task.wait(0.05)
+        item:SetPrimaryPartCFrame(CFrame.new(position))
+        task.wait(0.05)
+        RemoteEvents.StopDraggingItem:FireServer(item)
+    end)
+end
+
+-- ====================== TABS ======================
+
+-- ==================== MAIN TAB ====================
+local MainTab = Window:CreateTab("Main", 4483362458)
+
+MainTab:CreateSection("Safe Zone")
+MainTab:CreateToggle({
+    Name = "Show Safe Zone",
+    CurrentValue = false,
+    Flag = "SafeZoneVisible",
+    Callback = function(Value)
+        for _, bp in ipairs(safezoneBaseplates) do
+            bp.Transparency = Value and 0.5 or 1
+            bp.CanCollide = Value
+        end
+    end
+})
+
+MainTab:CreateSection("Quick Teleports")
+MainTab:CreateButton({
+    Name = "Teleport to Camp Site",
+    Callback = function()
+        teleport(CFrame.new(0, 8, 0), 0.2)
+    end
+})
+MainTab:CreateButton({
+    Name = "Teleport to Safe Zone",
+    Callback = function()
+        teleport(CFrame.new(0, 110, 0), 0.2)
+    end
+})
+
+MainTab:CreateSection("Kill Aura")
+local killAuraEnabled = false
+local killAuraRadius = 200
+
+MainTab:CreateToggle({
+    Name = "Kill Aura (Axes/Chainsaw/Spear)",
+    CurrentValue = false,
+    Flag = "KillAura",
+    Callback = function(Value)
+        killAuraEnabled = Value
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "Kill Aura Radius",
+    Range = {20, 500},
+    Increment = 10,
+    CurrentValue = 200,
+    Flag = "KillAuraRadius",
+    Callback = function(Value)
+        killAuraRadius = Value
+    end
+})
+
+-- Kill Aura Loop
+task.spawn(function()
+    local toolsDamageIDs = {
+        ["Old Axe"] = "1_8982038982",
+        ["Good Axe"] = "112_8982038982",
+        ["Strong Axe"] = "116_8982038982",
+        ["Chainsaw"] = "647_8992824875",
+        ["Spear"] = "196_8999010016"
+    }
+
+    while true do
+        if killAuraEnabled then
+            local toolName, damageID = nil, nil
+            for name, id in pairs(toolsDamageIDs) do
+                if LocalPlayer.Inventory:FindFirstChild(name) then
+                    toolName, damageID = name, id
+                    break
+                end
+            end
+
+            if toolName and damageID then
+                pcall(function()
+                    RemoteEvents.EquipItemHandle:FireServer("FireAllClients", LocalPlayer.Inventory[toolName])
+                end)
+
+                local hrp = HumanoidRootPart
+                for _, mob in ipairs(Workspace.Characters:GetChildren()) do
+                    if mob:IsA("Model") then
+                        local part = mob:FindFirstChildWhichIsA("BasePart")
+                        if part and (part.Position - hrp.Position).Magnitude <= killAuraRadius then
+                            pcall(function()
+                                RemoteEvents.ToolDamageObject:InvokeServer(mob, LocalPlayer.Inventory[toolName], damageID, CFrame.new(part.Position))
+                            end)
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.1)
+    end
+end)
+
+-- ==================== AUTO TAB ====================
+local AutoTab = Window:CreateTab("Auto", 4483362458)
+
+AutoTab:CreateSection("Campfire Automation")
+
+local alwaysFeedEnabled = {}
+local hpFeedEnabled = {}
+local autoCookEnabled = {}
+local autoGrindEnabled = {}
+local autoBiofuelEnabled = {}
+local autoEatEnabled = false
+local autoEatHPEnabled = false
+
+-- Always Feed Campfire
+AutoTab:CreateSection("Always Feed Campfire")
+for _, item in ipairs({"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel"}) do
+    AutoTab:CreateToggle({
+        Name = item,
+        CurrentValue = false,
+        Flag = "Feed_" .. item,
+        Callback = function(Value)
+            alwaysFeedEnabled[item] = Value
+        end
+    })
+end
+
+-- HP Based Feed
+AutoTab:CreateSection("Feed Campfire (Low HP)")
+for _, item in ipairs({"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel"}) do
+    AutoTab:CreateToggle({
+        Name = item,
+        CurrentValue = false,
+        Flag = "HPFeed_" .. item,
+        Callback = function(Value)
+            hpFeedEnabled[item] = Value
+        end
+    })
+end
+
+-- Auto Cook
+AutoTab:CreateSection("Auto Cook Food")
+for _, item in ipairs({"Morsel", "Steak"}) do
+    AutoTab:CreateToggle({
+        Name = item,
+        CurrentValue = false,
+        Flag = "Cook_" .. item,
+        Callback = function(Value)
+            autoCookEnabled[item] = Value
+        end
+    })
+end
+
+-- Auto Grind
+AutoTab:CreateSection("Auto Grind at Machine")
+for _, item in ipairs({"UFO Junk", "UFO Component", "Old Car Engine", "Broken Fan", "Old Microwave", "Bolt", "Log", "Cultist Gem", "Sheet Metal", "Old Radio", "Tyre", "Washing Machine", "Cultist Experiment", "Cultist Component", "Gem of the Forest Fragment", "Broken Microwave"}) do
+    AutoTab:CreateToggle({
+        Name = item,
+        CurrentValue = false,
+        Flag = "Grind_" .. item,
+        Callback = function(Value)
+            autoGrindEnabled[item] = Value
+        end
+    })
+end
+
+-- Auto Biofuel
+AutoTab:CreateSection("Auto Biofuel Processor")
+for _, item in ipairs({"Carrot", "Cooked Morsel", "Morsel", "Steak", "Cooked Steak", "Log"}) do
+    AutoTab:CreateToggle({
+        Name = item,
+        CurrentValue = false,
+        Flag = "Biofuel_" .. item,
+        Callback = function(Value)
+            autoBiofuelEnabled[item] = Value
+        end
+    })
+end
+
+-- Auto Eat
+AutoTab:CreateSection("Auto Eat")
+AutoTab:CreateToggle({
+    Name = "Auto Eat (Every 3 seconds)",
+    CurrentValue = false,
+    Flag = "AutoEat",
+    Callback = function(Value)
+        autoEatEnabled = Value
+    end
+})
+
+AutoTab:CreateToggle({
+    Name = "Auto Eat (When Hunger < 50%)",
+    CurrentValue = false,
+    Flag = "AutoEatHP",
+    Callback = function(Value)
+        autoEatHPEnabled = Value
+    end
+})
+
+-- Auto Loops
+local campfirePos = Vector3.new(0, 19, 0)
+local machinePos = Vector3.new(21, 16, -5)
+
+task.spawn(function()
+    while true do
+        for itemName, enabled in pairs(alwaysFeedEnabled) do
+            if enabled then
+                for _, item in ipairs(Workspace.Items:GetChildren()) do
+                    if item.Name == itemName then 
+                        moveItemTo(item, campfirePos) 
+                    end
+                end
+            end
+        end
+        task.wait(2)
+    end
+end)
+
+task.spawn(function()
+    local campfire = Workspace.Map.Campground.MainFire
+    local fill = campfire.Center.BillboardGui.Frame.Background.Fill
+    while true do
+        if fill.Size.X.Scale < 0.7 then
+            for itemName, enabled in pairs(hpFeedEnabled) do
+                if enabled then
+                    for _, item in ipairs(Workspace.Items:GetChildren()) do
+                        if item.Name == itemName then 
+                            moveItemTo(item, campfirePos) 
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(2)
+    end
+end)
+
+task.spawn(function()
+    while true do
+        for itemName, enabled in pairs(autoCookEnabled) do
+            if enabled then
+                for _, item in ipairs(Workspace.Items:GetChildren()) do
+                    if item.Name == itemName then 
+                        moveItemTo(item, campfirePos) 
+                    end
+                end
+            end
+        end
+        task.wait(2.5)
+    end
+end)
+
+task.spawn(function()
+    while true do
+        for itemName, enabled in pairs(autoGrindEnabled) do
+            if enabled then
+                for _, item in ipairs(Workspace.Items:GetChildren()) do
+                    if item.Name == itemName then 
+                        moveItemTo(item, machinePos) 
+                    end
+                end
+            end
+        end
+        task.wait(2.5)
+    end
+end)
+
+task.spawn(function()
+    while true do
+        if autoEatEnabled then
+            local foods = {"Cooked Steak", "Cooked Morsel", "Berry", "Carrot", "Apple"}
+            for _, item in ipairs(Workspace.Items:GetChildren()) do
+                if table.find(foods, item.Name) then
+                    pcall(function() RemoteEvents.RequestConsumeItem:InvokeServer(item) end)
+                    break
+                end
+            end
+        end
+        task.wait(3)
+    end
+end)
+
+task.spawn(function()
+    local hungerBar = LocalPlayer.PlayerGui.Interface.StatBars.HungerBar.Bar
+    while true do
+        if autoEatHPEnabled and hungerBar.Size.X.Scale <= 0.5 then
+            local foods = {"Cooked Steak", "Cooked Morsel", "Berry", "Carrot", "Apple"}
+            for _, item in ipairs(Workspace.Items:GetChildren()) do
+                if table.find(foods, item.Name) then
+                    pcall(function() RemoteEvents.RequestConsumeItem:InvokeServer(item) end)
+                    break
+                end
+            end
+        end
+        task.wait(3)
+    end
+end)
+
+-- ==================== ITEM TAB ====================
+local ItemTab = Window:CreateTab("Item TP/ESP", 4483362458)
+
+ItemTab:CreateSection("Item ESP")
+local itemNames = {"Revolver", "Oil Barrel", "Chainsaw", "Giant Sack", "Bunny Foot", "MedKit", "Alien Chest", "Berry", "Bolt", "Broken Fan", "Carrot", "Coal", "Coin Stack", "Hologram Emitter", "Item Chest", "Laser Fence Blueprint", "Log", "Old Flashlight", "Old Radio", "Sheet Metal", "Bandage", "Rifle"}
+
+ItemTab:CreateToggle({
+    Name = "Item ESP",
+    CurrentValue = false,
+    Flag = "ItemESP",
+    Callback = function(Value)
+        if Value then
+            for _, model in ipairs(Workspace.Items:GetChildren()) do
+                if table.find(itemNames, model.Name) and not model:FindFirstChild("ItemESP") then
+                    local billboard = Instance.new("BillboardGui")
+                    billboard.Name = "ItemESP"
+                    billboard.Size = UDim2.new(0, 120, 0, 40)
+                    billboard.Adornee = getPrimaryPart(model)
+                    billboard.AlwaysOnTop = true
+                    billboard.StudsOffset = Vector3.new(0, 4, 0)
+
+                    local label = Instance.new("TextLabel")
+                    label.BackgroundTransparency = 1
+                    label.Text = model.Name
+                    label.TextColor3 = Color3.new(1, 1, 0)
+                    label.TextStrokeTransparency = 0.3
+                    label.TextScaled = true
+                    label.Font = Enum.Font.GothamBold
+                    label.Size = UDim2.new(1, 0, 1, 0)
+                    label.Parent = billboard
+                    billboard.Parent = model
+                end
+            end
+        else
+            for _, model in ipairs(Workspace.Items:GetChildren()) do
+                local esp = model:FindFirstChild("ItemESP")
+                if esp then esp:Destroy() end
+            end
+        end
+    end
+})
+
+ItemTab:CreateSection("Bring Items to You")
+local bringItemsList = {"Revolver", "MedKit", "Alien Chest", "Berry", "Bolt", "Broken Fan", "Carrot", "Coal", "Coin Stack", "Hologram Emitter", "Item Chest", "Laser Fence Blueprint", "Log", "Old Flashlight", "Old Radio", "Sheet Metal", "Bandage", "Rifle", "Alpha Wolf Pelt", "Bear Pelt", "Wolf Pelt", "Bunny Foot", "Chainsaw", "Giant Sack", "Oil Barrel", "Raygun", "Good Axe", "Strong Axe", "Spear", "Katana", "Kunai", "Laser Sword"}
+
+for _, itemName in ipairs(bringItemsList) do
+    ItemTab:CreateButton({
+        Name = "Bring " .. itemName,
+        Callback = function()
+            for _, item in ipairs(Workspace.Items:GetChildren()) do
+                if item.Name == itemName then
+                    moveItemTo(item, HumanoidRootPart.Position + Vector3.new(0, 3, 0))
+                end
+            end
+        end
+    })
+end
+
+-- ==================== MOB TP TAB ====================
+local MobTab = Window:CreateTab("Mob TP", 4483362458)
+
+local mobList = {"Alpha Wolf", "Bear", "Lost Child", "Wolf", "Bunny", "Cultist", "Alien"}
+
+for _, mobName in ipairs(mobList) do
+    MobTab:CreateButton({
+        Name = "Bring " .. mobName .. " to You",
+        Callback = function()
+            for _, model in ipairs(Workspace.Characters:GetChildren()) do
+                if model.Name == mobName then
+                    local part = getPrimaryPart(model)
+                    if part then
+                        model:SetPrimaryPartCFrame(HumanoidRootPart.CFrame + Vector3.new(0, 5, 0))
+                    end
+                end
+            end
+        end
+    })
+end
+
+-- ==================== PLAYER TAB ====================
+local PlayerTab = Window:CreateTab("Player", 4483362458)
+
+PlayerTab:CreateSlider({
+    Name = "WalkSpeed",
+    Range = {16, 700},
+    Increment = 1,
+    CurrentValue = 16,
+    Flag = "WalkSpeed",
+    Callback = function(Value)
+        if Character and Character:FindFirstChild("Humanoid") then
+            Character.Humanoid.WalkSpeed = Value
+        end
+    end
+})
+
+PlayerTab:CreateSlider({
+    Name = "JumpPower",
+    Range = {50, 700},
+    Increment = 1,
+    CurrentValue = 50,
+    Flag = "JumpPower",
+    Callback = function(Value)
+        if Character and Character:FindFirstChild("Humanoid") then
+            Character.Humanoid.JumpPower = Value
+        end
+    end
+})
+
+-- ==================== MISC TAB ====================
+local MiscTab = Window:CreateTab("Misc", 4483362458)
+
+MiscTab:CreateButton({
+    Name = "Infinite Yield",
+    Callback = function()
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
+    end
+})
+
+MiscTab:CreateButton({
+    Name = "Anti-AFK",
+    Callback = function()
+        local vu = game:GetService('VirtualUser')
+        LocalPlayer.Idled:Connect(function()
+            vu:CaptureController()
+            vu:ClickButton2(Vector2.new())
+        end)
+    end
+})
+
+-- Final Notification
+Rayfield:Notify({
+    Title = "Script Loaded",
+    Content = "made by na",
+    Duration = 4
+})
